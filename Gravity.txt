@@ -1,0 +1,190 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+
+-- --- CẤU HÌNH ---
+local range = 15
+local orbitMode = false
+local suctionMode = false -- Chức năng hút
+local target = nil
+local holding = false
+local chargePower = 500
+local isCharging = false
+
+-- --- TẠO GUI ---
+local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+screenGui.Name = "TeleV4Menu"
+
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.new(0, 160, 0, 350) -- Tăng kích thước menu
+mainFrame.Position = UDim2.new(0.8, 0, 0.25, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+mainFrame.Active = true
+mainFrame.Draggable = true
+
+local function createBtn(text, pos, parent, color)
+    local btn = Instance.new("TextButton", parent)
+    btn.Text = text
+    btn.Size = UDim2.new(0.9, 0, 0, 28)
+    btn.Position = pos
+    btn.BackgroundColor3 = color or Color3.fromRGB(50, 50, 50)
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.BorderSizePixel = 0
+    return btn
+end
+
+-- Các nút chức năng
+local btnIn = createBtn("Kéo Gần", UDim2.new(0.05, 0, 0.05, 0), mainFrame)
+local btnOut = createBtn("Đẩy Xa", UDim2.new(0.05, 0, 0.15, 0), mainFrame)
+local btnFreeze = createBtn("GIỮ IM (Freeze)", UDim2.new(0.05, 0, 0.25, 0), mainFrame, Color3.fromRGB(0, 100, 200))
+local btnSuction = createBtn("HÚT: Tắt", UDim2.new(0.05, 0, 0.35, 0), mainFrame, Color3.fromRGB(100, 0, 150))
+local btnOrbit = createBtn("Orbit: Tắt", UDim2.new(0.05, 0, 0.45, 0), mainFrame)
+local btnRotate = createBtn("Xoay Vật", UDim2.new(0.05, 0, 0.55, 0), mainFrame)
+local btnFling = createBtn("NÉM (Giữ lực)", UDim2.new(0.05, 0, 0.65, 0), mainFrame, Color3.fromRGB(150, 50, 50))
+
+local powerLabel = Instance.new("TextLabel", mainFrame)
+powerLabel.Size = UDim2.new(1,0,0,20)
+powerLabel.Position = UDim2.new(0,0,0.75,0)
+powerLabel.Text = "Lực ném: 500"
+powerLabel.TextColor3 = Color3.new(0,1,0)
+powerLabel.BackgroundTransparency = 1
+
+local toggleBtn = Instance.new("TextButton", screenGui)
+toggleBtn.Size = UDim2.new(0, 60, 0, 30)
+toggleBtn.Position = UDim2.new(0.8, 50, 0.25, -35)
+toggleBtn.Text = "Menu"
+toggleBtn.Parent = screenGui
+
+toggleBtn.MouseButton1Click:Connect(function() mainFrame.Visible = not mainFrame.Visible end)
+
+-- --- VẬT LÝ ---
+local bp = Instance.new("BodyPosition")
+bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+bp.P = 20000
+
+local bg = Instance.new("BodyGyro")
+bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+
+-- --- LOGIC CHÍNH ---
+
+-- 1. Chức năng Đóng băng (Freeze)
+btnFreeze.MouseButton1Click:Connect(function()
+    if target then
+        target.Anchored = not target.Anchored
+        btnFreeze.Text = target.Anchored and "THẢ RA (Unfreeze)" or "GIỮ IM (Freeze)"
+        if target.Anchored then
+            holding = false -- Ngừng điều khiển nhưng vẫn giữ target để unfreeze sau
+            bp.Parent = nil
+            bg.Parent = nil
+        else
+            holding = true
+            bp.Parent = target
+            bg.Parent = target
+        end
+    end
+end)
+
+-- 2. Chức năng Hút (Suction/Black Hole)
+btnSuction.MouseButton1Click:Connect(function()
+    suctionMode = not suctionMode
+    btnSuction.Text = suctionMode and "HÚT: Bật" or "HÚT: Tắt"
+    btnSuction.BackgroundColor3 = suctionMode and Color3.fromRGB(200, 0, 255) or Color3.fromRGB(100, 0, 150)
+end)
+
+-- Vòng lặp hút vật thể xung quanh
+task.spawn(function()
+    while task.wait(0.1) do
+        if suctionMode and target and not target.Anchored then
+            local pds = workspace:GetPartBoundsInRadius(target.Position, 30) -- Bán kính hút 30 studs
+            for _, p in pairs(pds) do
+                if p:IsA("BasePart") and p ~= target and not p.Anchored and not p:IsDescendantOf(player.Character) then
+                    local dir = (target.Position - p.Position).Unit
+                    p.Velocity = dir * 50 -- Lực hút
+                end
+            end
+        end
+    end
+end)
+
+-- 3. Các chức năng cũ (Ném, Xoay, Orbit)
+btnFling.MouseButton1Down:Connect(function()
+    if target then
+        isCharging = true
+        chargePower = 500
+        task.spawn(function()
+            while isCharging do
+                chargePower = math.min(chargePower + 100, 8000)
+                powerLabel.Text = "Lực ném: "..chargePower
+                task.wait(0.1)
+            end
+        end)
+    end
+end)
+
+btnFling.MouseButton1Up:Connect(function()
+    isCharging = false
+    if target and not target.Anchored then
+        target.Velocity = workspace.CurrentCamera.CFrame.LookVector * (chargePower/10)
+        holding = false
+        bp.Parent = nil
+        bg.Parent = nil
+        target = nil
+    end
+end)
+
+btnOrbit.MouseButton1Click:Connect(function()
+    orbitMode = not orbitMode
+    btnOrbit.Text = orbitMode and "Orbit: Bật" or "Orbit: Tắt"
+end)
+
+btnRotate.MouseButton1Click:Connect(function()
+    if target then bg.CFrame = bg.CFrame * CFrame.Angles(0, math.rad(90), 0) end
+end)
+
+btnIn.MouseButton1Click:Connect(function() range = math.max(5, range - 5) end)
+btnOut.MouseButton1Click:Connect(function() range = math.min(300, range + 5) end)
+
+-- 4. Điều khiển Tool
+local tool = Instance.new("Tool")
+tool.Name = "Telekinesis V4"
+tool.RequiresHandle = false
+tool.Parent = player.Backpack
+
+local isOverGui = false
+mainFrame.MouseEnter:Connect(function() isOverGui = true end)
+mainFrame.MouseLeave:Connect(function() isOverGui = false end)
+
+tool.Activated:Connect(function()
+    if isOverGui then return end
+    if holding then
+        holding = false
+        bp.Parent = nil
+        bg.Parent = nil
+        target = nil
+    elseif mouse.Target and not mouse.Target.Anchored then
+        target = mouse.Target
+        holding = true
+        target.Anchored = false -- Đảm bảo vật không bị freeze khi mới nhặt
+        btnFreeze.Text = "GIỮ IM (Freeze)"
+        bp.Parent = target
+        bg.Parent = target
+        bg.CFrame = target.CFrame
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if holding and target and not target.Anchored and player.Character:FindFirstChild("Head") then
+        local head = player.Character.Head
+        if orbitMode then
+            local time = tick() * 3
+            bp.Position = head.Position + Vector3.new(math.cos(time) * range, 3, math.sin(time) * range)
+        else
+            local camCF = workspace.CurrentCamera.CFrame
+            bp.Position = camCF.Position + (camCF.LookVector * range)
+        end
+        target.Velocity = Vector3.new(0, 0.1, 0)
+        player.SimulationRadius = math.huge
+    end
+end)
